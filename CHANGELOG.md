@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.12.4](https://github.com/microsoft/kiota-abstractions-go/compare/v1.12.3...v1.12.4) (2026-12-02)
+
+
+### Bug Fixes
+
+* format time collections in path parameters as RFC 3339 ([5d6a43d](https://github.com/microsoft/kiota-abstractions-go/commit/5d6a43d26959e999534153927f732a1892b30bf9))
+* format time collections in path parameters as RFC 3339 ([c7e4bde](https://github.com/microsoft/kiota-abstractions-go/commit/c7e4bdedea84d8f4a38ec811543cc8fe63a903b9))
+* preserve fractional seconds in date-time query and path parameters ([911fd1c](https://github.com/microsoft/kiota-abstractions-go/commit/911fd1cda3a824ae1b631e250d577a5ccafb39e0))
+* preserve fractional seconds in date-time query and path parameters ([02c069b](https://github.com/microsoft/kiota-abstractions-go/commit/02c069bf2af90b65d5f62ca9da9cbf339062aa8d))
+
 ## [1.12.3](https://github.com/microsoft/kiota-abstractions-go/compare/v1.12.2...v1.12.3) (2026-11-26)
 
 

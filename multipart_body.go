@@ -156,7 +156,7 @@ func (m *multipartBody) Serialize(writer serialization.SerializationWriter) erro
 				return error
 			}
 		} else if str, ok := part.Content.(string); ok {
-			if error := writer.WriteStringValue("", stringReference(str)); error != nil {
+			if error := writer.WriteByteArrayValue("", []byte(str)); error != nil {
 				return error
 			}
 		} else if byteArray, ok := part.Content.([]byte); ok {

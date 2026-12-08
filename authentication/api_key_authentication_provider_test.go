@@ -60,6 +60,21 @@ func TestItAddsInQueryParametersWithOtherParameters(t *testing.T) {
 	assert.False(t, request.Headers.ContainsKey("param"))
 }
 
+func TestItKeepsThePathParametersOfAReusedRequestBuilder(t *testing.T) {
+	provider, err := NewApiKeyAuthenticationProvider("key", "param", QUERYPARAMETER_KEYLOCATION)
+	assert.Nil(t, err)
+	// request builders pass the same map to every request they create
+	pathParameters := map[string]string{"user%2Did": "42"}
+	for range 2 {
+		request := abstractions.NewRequestInformationWithMethodAndUrlTemplateAndPathParameters(abstractions.DELETE, "https://localhost/users/{user%2Did}", pathParameters)
+		err = provider.AuthenticateRequest(context.Background(), request, nil)
+		assert.Nil(t, err)
+		resultUri, err := request.GetUri()
+		assert.Nil(t, err)
+		assert.Equal(t, "https://localhost/users/42?param=key", resultUri.String())
+	}
+}
+
 func TestItAddsInHeader(t *testing.T) {
 	res1, res2 := NewApiKeyAuthenticationProvider("key", "param", HEADER_KEYLOCATION)
 	assert.Nil(t, res2)

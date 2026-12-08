@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.12.4](https://github.com/microsoft/kiota-abstractions-go/compare/v1.12.3...v1.12.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* format time collections in path parameters as RFC 3339 ([5d6a43d](https://github.com/microsoft/kiota-abstractions-go/commit/5d6a43d26959e999534153927f732a1892b30bf9))
+* format time collections in path parameters as RFC 3339 ([c7e4bde](https://github.com/microsoft/kiota-abstractions-go/commit/c7e4bdedea84d8f4a38ec811543cc8fe63a903b9))
+* keep the path parameters of a reused request builder ([83a61b7](https://github.com/microsoft/kiota-abstractions-go/commit/83a61b7cb2e4317143a86134ed3baa267227270d))
+* keep the path parameters of a reused request builder ([a7ba5b1](https://github.com/microsoft/kiota-abstractions-go/commit/a7ba5b1be8c68256fbfa09f2a1688eaff345a749))
+* preserve fractional seconds in date-time query and path parameters ([911fd1c](https://github.com/microsoft/kiota-abstractions-go/commit/911fd1cda3a824ae1b631e250d577a5ccafb39e0))
+* preserve fractional seconds in date-time query and path parameters ([02c069b](https://github.com/microsoft/kiota-abstractions-go/commit/02c069bf2af90b65d5f62ca9da9cbf339062aa8d))
+* remove the extra newline after multipart string values ([68f1b03](https://github.com/microsoft/kiota-abstractions-go/commit/68f1b03be61789e70714d247fdd9cb48b689f856))
+* remove the extra newline after multipart string values ([d6d1f01](https://github.com/microsoft/kiota-abstractions-go/commit/d6d1f0135d26d0da1f549e40738500e451fa88c7))
+
 ## [1.12.3](https://github.com/microsoft/kiota-abstractions-go/compare/v1.12.2...v1.12.3) (2026-11-26)
 
 

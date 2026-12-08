@@ -222,3 +222,21 @@ func TestMultipartBodySerializeWithEmptyBinaryPart(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, 1, mockWriter.CallsCounter["WriteByteArrayValue"])
 }
+
+func TestMultipartBodySerializesStringPartWithoutTrailingNewline(t *testing.T) {
+	multipart := NewMultipartBody()
+	multipart.SetRequestAdapter(&MockRequestAdapter{
+		SerializationWriterFactory: &errorMockSerializerFactory{},
+	})
+	err := multipart.AddOrReplacePart("name", "text/plain", "value")
+	assert.NoError(t, err)
+
+	mockWriter := &internal.MockSerializer{
+		CallsCounter: make(map[string]int),
+	}
+
+	err = multipart.Serialize(mockWriter)
+	assert.NoError(t, err)
+	// WriteStringValue ends every value with a CRLF, which would become part of the content
+	assert.Equal(t, 1, mockWriter.CallsCounter["WriteByteArrayValue"])
+}

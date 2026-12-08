@@ -38,8 +38,11 @@ func NewApiKeyAuthenticationProviderWithValidHosts(apiKey string, parameterName 
 	if len(apiKey) == 0 {
 		return nil, errors.New("apiKey cannot be empty")
 	}
-	if len(parameterName) == 0 {
+	if strings.TrimSpace(parameterName) == "" {
 		return nil, errors.New("parameterName cannot be empty")
+	}
+	if keyLocation != QUERYPARAMETER_KEYLOCATION && keyLocation != HEADER_KEYLOCATION {
+		return nil, errors.New("unsupported keyLocation")
 	}
 
 	validator, err := NewAllowedHostsValidatorErrorCheck(validHosts)
@@ -56,6 +59,9 @@ func NewApiKeyAuthenticationProviderWithValidHosts(apiKey string, parameterName 
 
 // AuthenticateRequest adds the API key to the request.
 func (p *ApiKeyAuthenticationProvider) AuthenticateRequest(ctx context.Context, request *abs.RequestInformation, additionalAuthenticationContext map[string]interface{}) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	ctx, span := otel.GetTracerProvider().Tracer("github.com/microsoft/kiota-abstractions-go").Start(ctx, "GetAuthorizationToken")
 	defer span.End()
 	if p == nil {
@@ -68,6 +74,7 @@ func (p *ApiKeyAuthenticationProvider) AuthenticateRequest(ctx context.Context, 
 	url, err := request.GetUri()
 
 	if err != nil {
+		span.RecordError(err)
 		return err
 	}
 
@@ -94,6 +101,10 @@ func (p *ApiKeyAuthenticationProvider) AuthenticateRequest(ctx context.Context, 
 			request.Headers = abs.NewRequestHeaders()
 		}
 		request.Headers.Add(p.parameterName, p.apiKey)
+	default:
+		err := errors.New("unsupported keyLocation")
+		span.RecordError(err)
+		return err
 	}
 
 	return nil

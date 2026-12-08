@@ -240,3 +240,159 @@ func TestMultipartBodySerializesStringPartWithoutTrailingNewline(t *testing.T) {
 	// WriteStringValue ends every value with a CRLF, which would become part of the content
 	assert.Equal(t, 1, mockWriter.CallsCounter["WriteByteArrayValue"])
 }
+
+func TestMultipartBodySerializeTypedNilWriter(t *testing.T) {
+	multipart := NewMultipartBody()
+	multipart.SetRequestAdapter(&MockRequestAdapter{
+		SerializationWriterFactory: &errorMockSerializerFactory{},
+	})
+	err := multipart.AddOrReplacePart("part", "text/plain", "hello")
+	assert.NoError(t, err)
+
+	var typedNilWriter *internal.MockSerializer
+	err = multipart.Serialize(typedNilWriter)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "writer cannot be nil")
+}
+
+type recordingMultipartWriter struct {
+	*internal.MockSerializer
+	contentDispositions []string
+}
+
+func (w *recordingMultipartWriter) WriteStringValue(key string, value *string) error {
+	if key == "Content-Disposition" && value != nil {
+		w.contentDispositions = append(w.contentDispositions, *value)
+	}
+	return w.MockSerializer.WriteStringValue(key, value)
+}
+
+func TestMultipartBodyDeterministicPartOrder(t *testing.T) {
+	multipart := NewMultipartBody()
+	multipart.SetRequestAdapter(&MockRequestAdapter{
+		SerializationWriterFactory: &errorMockSerializerFactory{},
+	})
+
+	assert.NoError(t, multipart.AddOrReplacePart("zebra", "text/plain", "3"))
+	assert.NoError(t, multipart.AddOrReplacePart("alpha", "text/plain", "1"))
+	assert.NoError(t, multipart.AddOrReplacePart("middle", "text/plain", "2"))
+
+	expected := []string{
+		"form-data; name=\"alpha\"",
+		"form-data; name=\"middle\"",
+		"form-data; name=\"zebra\"",
+	}
+
+	for i := 0; i < 5; i++ {
+		w := &recordingMultipartWriter{
+			MockSerializer: &internal.MockSerializer{
+				CallsCounter: make(map[string]int),
+			},
+		}
+		assert.NoError(t, multipart.Serialize(w))
+		assert.Equal(t, expected, w.contentDispositions)
+	}
+}
+
+type trackingSerializationWriterFactory struct {
+	events     *[]string
+	nextID     int
+	writeErr   error
+	contentErr error
+}
+
+func (f *trackingSerializationWriterFactory) GetValidContentType() (string, error) {
+	return "application/json", nil
+}
+
+func (f *trackingSerializationWriterFactory) GetSerializationWriter(contentType string) (serialization.SerializationWriter, error) {
+	f.nextID++
+	id := f.nextID
+	*f.events = append(*f.events, "create:"+string(rune('0'+id)))
+	return &trackingSerializationWriter{
+		MockSerializer: &internal.MockSerializer{
+			CallsCounter: make(map[string]int),
+		},
+		id:         id,
+		events:     f.events,
+		writeErr:   f.writeErr,
+		contentErr: f.contentErr,
+	}, nil
+}
+
+type trackingSerializationWriter struct {
+	*internal.MockSerializer
+	id         int
+	events     *[]string
+	writeErr   error
+	contentErr error
+}
+
+func (w *trackingSerializationWriter) WriteObjectValue(key string, value serialization.Parsable, additionalValuesToMerge ...serialization.Parsable) error {
+	if w.writeErr != nil {
+		return w.writeErr
+	}
+	return nil
+}
+
+func (w *trackingSerializationWriter) GetSerializedContent() ([]byte, error) {
+	if w.contentErr != nil {
+		return nil, w.contentErr
+	}
+	return []byte("{}"), nil
+}
+
+func (w *trackingSerializationWriter) Close() error {
+	*w.events = append(*w.events, "close:"+string(rune('0'+w.id)))
+	return nil
+}
+
+func TestMultipartBodyParsablePartWriterCleanup(t *testing.T) {
+	t.Run("closes each writer before creating the next", func(t *testing.T) {
+		var events []string
+		multipart := NewMultipartBody()
+		multipart.SetRequestAdapter(&MockRequestAdapter{
+			SerializationWriterFactory: &trackingSerializationWriterFactory{events: &events},
+		})
+		assert.NoError(t, multipart.AddOrReplacePart("beta", "application/json", &dummyParsable{}))
+		assert.NoError(t, multipart.AddOrReplacePart("alpha", "application/json", &dummyParsable{}))
+
+		w := &internal.MockSerializer{CallsCounter: make(map[string]int)}
+		assert.NoError(t, multipart.Serialize(w))
+		assert.Equal(t, []string{"create:1", "close:1", "create:2", "close:2"}, events)
+	})
+
+	t.Run("closes writer on WriteObjectValue error", func(t *testing.T) {
+		var events []string
+		multipart := NewMultipartBody()
+		multipart.SetRequestAdapter(&MockRequestAdapter{
+			SerializationWriterFactory: &trackingSerializationWriterFactory{
+				events:   &events,
+				writeErr: assert.AnError,
+			},
+		})
+		assert.NoError(t, multipart.AddOrReplacePart("alpha", "application/json", &dummyParsable{}))
+
+		w := &internal.MockSerializer{CallsCounter: make(map[string]int)}
+		err := multipart.Serialize(w)
+		assert.ErrorIs(t, err, assert.AnError)
+		assert.Equal(t, []string{"create:1", "close:1"}, events)
+	})
+
+	t.Run("closes writer on GetSerializedContent error", func(t *testing.T) {
+		var events []string
+		multipart := NewMultipartBody()
+		multipart.SetRequestAdapter(&MockRequestAdapter{
+			SerializationWriterFactory: &trackingSerializationWriterFactory{
+				events:     &events,
+				contentErr: assert.AnError,
+			},
+		})
+		assert.NoError(t, multipart.AddOrReplacePart("alpha", "application/json", &dummyParsable{}))
+
+		w := &internal.MockSerializer{CallsCounter: make(map[string]int)}
+		err := multipart.Serialize(w)
+		assert.ErrorIs(t, err, assert.AnError)
+		assert.Equal(t, []string{"create:1", "close:1"}, events)
+	})
+}

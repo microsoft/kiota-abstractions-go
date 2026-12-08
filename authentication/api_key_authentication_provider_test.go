@@ -106,3 +106,22 @@ func TestApiKeyAuthenticationProviderNilGuardsAndUninitializedHeaders(t *testing
 	assert.NotNil(t, reqWithoutHeaders.Headers)
 	assert.Equal(t, "secret", reqWithoutHeaders.Headers.Get("X-API-Key")[0])
 }
+
+func TestApiKeyAuthenticationProviderValidationAndNilContext(t *testing.T) {
+	_, err := NewApiKeyAuthenticationProvider("secret", "   ", HEADER_KEYLOCATION)
+	assert.Error(t, err)
+
+	_, err = NewApiKeyAuthenticationProvider("secret", "X-API-Key", KeyLocation(99))
+	assert.Error(t, err)
+
+	provider, err := NewApiKeyAuthenticationProvider("secret", "X-API-Key", HEADER_KEYLOCATION)
+	assert.Nil(t, err)
+
+	req := abstractions.NewRequestInformation()
+	req.UrlTemplate = "https://localhost"
+	assert.NotPanics(t, func() {
+		err = provider.AuthenticateRequest(nil, req, nil)
+		assert.Nil(t, err)
+	})
+	assert.Equal(t, "secret", req.Headers.Get("X-API-Key")[0])
+}

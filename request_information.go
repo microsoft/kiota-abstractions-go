@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	"reflect"
@@ -63,7 +64,7 @@ func NewRequestInformationWithMethodAndUrlTemplateAndPathParameters(method HttpM
 	value := NewRequestInformation()
 	value.Method = method
 	value.UrlTemplate = urlTemplate
-	value.PathParameters = pathParameters
+	value.PathParameters = maps.Clone(pathParameters)
 	return value
 }
 func ConfigureRequestInformation[T any](request *RequestInformation, config *RequestConfiguration[T]) {

@@ -54,6 +54,15 @@ func resolveSerializedNullKey(
 	if entry, ok := normalizedIndex[normalizeSerializationKey(backingKey)]; ok && !entry.ambiguous {
 		return entry.serializedName
 	}
+	if strings.HasSuffix(backingKey, "Escaped") {
+		trimmed := strings.TrimSuffix(backingKey, "Escaped")
+		if _, exact := fieldDeserializers[trimmed]; exact {
+			return trimmed
+		}
+		if entry, ok := normalizedIndex[normalizeSerializationKey(trimmed)]; ok && !entry.ambiguous {
+			return entry.serializedName
+		}
+	}
 	return backingKey
 }
 

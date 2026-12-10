@@ -259,6 +259,27 @@ func TestBackingStoreSerializationWriterProxyFactory_ExplicitNullExactAndFallbac
 	assert.Equal(t, []string{"orgName"}, writer2.nullKeys)
 }
 
+func TestBackingStoreSerializationWriterProxyFactory_ExplicitNullAmbiguousKeyFallback(t *testing.T) {
+	writer := &mockWriterWithCallbacksForStore{}
+	factory := NewBackingStoreSerializationWriterProxyFactory(&mockWriterFactoryForStore{writer: writer})
+	writerRes, err := factory.GetSerializationWriter("application/json")
+	require.NoError(t, err)
+
+	model := newTestBackedModel()
+	model.fields = map[string]func(serialization.ParseNode) error{
+		"foo-bar": func(serialization.ParseNode) error { return nil },
+		"foo_bar": func(serialization.ParseNode) error { return nil },
+	}
+	model.GetBackingStore().SetInitializationCompleted(true)
+	require.NoError(t, model.GetBackingStore().Set("fooBar", (*string)(nil)))
+
+	startAction := writerRes.GetOnStartObjectSerialization()
+	require.NotNil(t, startAction)
+	require.NoError(t, startAction(model, writerRes))
+
+	assert.Equal(t, []string{"fooBar"}, writer.nullKeys)
+}
+
 func TestBackingStoreFactories_NilGuards(t *testing.T) {
 	var nilParseFactory *BackingStoreParseNodeFactory
 	ct, err := nilParseFactory.GetValidContentType()

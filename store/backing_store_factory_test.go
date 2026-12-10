@@ -203,6 +203,30 @@ func TestBackingStoreSerializationWriterProxyFactory_ExplicitNullKebabAndSnakeKe
 	assert.ElementsMatch(t, []string{"org-name", "user_id"}, writer.nullKeys)
 }
 
+func TestBackingStoreSerializationWriterProxyFactory_ExplicitNullSpecialAndEscapedKeys(t *testing.T) {
+	writer := &mockWriterWithCallbacksForStore{}
+	factory := NewBackingStoreSerializationWriterProxyFactory(&mockWriterFactoryForStore{writer: writer})
+	writerRes, err := factory.GetSerializationWriter("application/json")
+	require.NoError(t, err)
+
+	model := newTestBackedModel()
+	model.fields = map[string]func(serialization.ParseNode) error{
+		"@odata.type": func(serialization.ParseNode) error { return nil },
+		"type":        func(serialization.ParseNode) error { return nil },
+		"foo-escaped": func(serialization.ParseNode) error { return nil },
+	}
+	model.GetBackingStore().SetInitializationCompleted(true)
+	require.NoError(t, model.GetBackingStore().Set("odataType", (*string)(nil)))
+	require.NoError(t, model.GetBackingStore().Set("typeEscaped", (*string)(nil)))
+	require.NoError(t, model.GetBackingStore().Set("fooEscaped", (*string)(nil)))
+
+	startAction := writerRes.GetOnStartObjectSerialization()
+	require.NotNil(t, startAction)
+	require.NoError(t, startAction(model, writerRes))
+
+	assert.ElementsMatch(t, []string{"@odata.type", "type", "foo-escaped"}, writer.nullKeys)
+}
+
 func TestBackingStoreFactories_NilGuards(t *testing.T) {
 	var nilParseFactory *BackingStoreParseNodeFactory
 	ct, err := nilParseFactory.GetValidContentType()

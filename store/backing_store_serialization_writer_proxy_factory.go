@@ -2,9 +2,60 @@ package store
 
 import (
 	"errors"
+	"strings"
+	"unicode"
 
 	"github.com/microsoft/kiota-abstractions-go/serialization"
 )
+
+type normalizedFieldEntry struct {
+	serializedName string
+	ambiguous      bool
+}
+
+func normalizeSerializationKey(key string) string {
+	var b strings.Builder
+	b.Grow(len(key))
+	for _, r := range key {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(unicode.ToLower(r))
+		}
+	}
+	return b.String()
+}
+
+func buildNormalizedFieldIndex(fieldDeserializers map[string]func(serialization.ParseNode) error) map[string]normalizedFieldEntry {
+	index := make(map[string]normalizedFieldEntry, len(fieldDeserializers))
+	for serializedName := range fieldDeserializers {
+		norm := normalizeSerializationKey(serializedName)
+		if norm == "" {
+			continue
+		}
+		if existing, exists := index[norm]; exists && existing.serializedName != serializedName {
+			index[norm] = normalizedFieldEntry{ambiguous: true}
+		} else {
+			index[norm] = normalizedFieldEntry{serializedName: serializedName}
+		}
+	}
+	return index
+}
+
+func resolveSerializedNullKey(
+	backingKey string,
+	fieldDeserializers map[string]func(serialization.ParseNode) error,
+	normalizedIndex map[string]normalizedFieldEntry,
+) string {
+	if len(fieldDeserializers) == 0 {
+		return backingKey
+	}
+	if _, exact := fieldDeserializers[backingKey]; exact {
+		return backingKey
+	}
+	if entry, ok := normalizedIndex[normalizeSerializationKey(backingKey)]; ok && !entry.ambiguous {
+		return entry.serializedName
+	}
+	return backingKey
+}
 
 // BackingStoreSerializationWriterProxyFactory Backing Store implementation for serialization.SerializationWriterFactory
 type BackingStoreSerializationWriterProxyFactory struct {

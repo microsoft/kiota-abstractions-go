@@ -13,7 +13,8 @@ func TestGetDefaultBackingStoreInstance(t *testing.T) {
 }
 
 type testBackedModel struct {
-	store BackingStore
+	store  BackingStore
+	fields map[string]func(serialization.ParseNode) error
 }
 
 func newTestBackedModel() *testBackedModel {
@@ -25,7 +26,7 @@ func (m *testBackedModel) GetBackingStore() BackingStore {
 }
 
 func (m *testBackedModel) GetFieldDeserializers() map[string]func(serialization.ParseNode) error {
-	return nil
+	return m.fields
 }
 
 func (m *testBackedModel) Serialize(writer serialization.SerializationWriter) error {
@@ -70,9 +71,15 @@ func (m *mockParseNodeFactoryForStore) GetRootParseNode(contentType string, cont
 
 type mockWriterWithCallbacksForStore struct {
 	serialization.SerializationWriter
-	before serialization.ParsableAction
-	after  serialization.ParsableAction
-	start  serialization.ParsableWriter
+	before   serialization.ParsableAction
+	after    serialization.ParsableAction
+	start    serialization.ParsableWriter
+	nullKeys []string
+}
+
+func (w *mockWriterWithCallbacksForStore) WriteNullValue(key string) error {
+	w.nullKeys = append(w.nullKeys, key)
+	return nil
 }
 
 func (w *mockWriterWithCallbacksForStore) GetOnBeforeSerialization() serialization.ParsableAction {
@@ -172,6 +179,28 @@ func TestBackingStoreSerializationWriterProxyFactory_Lifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, model.GetBackingStore().GetReturnOnlyChangedValues())
 	assert.True(t, model.GetBackingStore().GetInitializationCompleted())
+}
+
+func TestBackingStoreSerializationWriterProxyFactory_ExplicitNullKebabAndSnakeKeys(t *testing.T) {
+	writer := &mockWriterWithCallbacksForStore{}
+	factory := NewBackingStoreSerializationWriterProxyFactory(&mockWriterFactoryForStore{writer: writer})
+	writerRes, err := factory.GetSerializationWriter("application/json")
+	require.NoError(t, err)
+
+	model := newTestBackedModel()
+	model.fields = map[string]func(serialization.ParseNode) error{
+		"org-name": func(serialization.ParseNode) error { return nil },
+		"user_id":  func(serialization.ParseNode) error { return nil },
+	}
+	model.GetBackingStore().SetInitializationCompleted(true)
+	require.NoError(t, model.GetBackingStore().Set("orgName", (*string)(nil)))
+	require.NoError(t, model.GetBackingStore().Set("userId", (*string)(nil)))
+
+	startAction := writerRes.GetOnStartObjectSerialization()
+	require.NotNil(t, startAction)
+	require.NoError(t, startAction(model, writerRes))
+
+	assert.ElementsMatch(t, []string{"org-name", "user_id"}, writer.nullKeys)
 }
 
 func TestBackingStoreFactories_NilGuards(t *testing.T) {

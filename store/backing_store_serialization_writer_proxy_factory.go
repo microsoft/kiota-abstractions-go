@@ -110,10 +110,19 @@ func NewBackingStoreSerializationWriterProxyFactory(factory serialization.Serial
 		return nil
 	}, func(parsable serialization.Parsable, writer serialization.SerializationWriter) error {
 		if backedModel, ok := parsable.(BackedModel); ok && backedModel.GetBackingStore() != nil {
-
 			nilValues := backedModel.GetBackingStore().EnumerateKeysForValuesChangedToNil()
+			if len(nilValues) == 0 {
+				return nil
+			}
+			fieldDeserializers := parsable.GetFieldDeserializers()
+			var normalizedIndex map[string]normalizedFieldEntry
 			for _, k := range nilValues {
-				err := writer.WriteNullValue(k)
+				if len(fieldDeserializers) > 0 && normalizedIndex == nil {
+					if _, exact := fieldDeserializers[k]; !exact {
+						normalizedIndex = buildNormalizedFieldIndex(fieldDeserializers)
+					}
+				}
+				err := writer.WriteNullValue(resolveSerializedNullKey(k, fieldDeserializers, normalizedIndex))
 				if err != nil {
 					return err
 				}

@@ -227,6 +227,38 @@ func TestBackingStoreSerializationWriterProxyFactory_ExplicitNullSpecialAndEscap
 	assert.ElementsMatch(t, []string{"@odata.type", "type", "foo-escaped"}, writer.nullKeys)
 }
 
+func TestBackingStoreSerializationWriterProxyFactory_ExplicitNullExactAndFallbackKeys(t *testing.T) {
+	writer := &mockWriterWithCallbacksForStore{}
+	factory := NewBackingStoreSerializationWriterProxyFactory(&mockWriterFactoryForStore{writer: writer})
+	writerRes, err := factory.GetSerializationWriter("application/json")
+	require.NoError(t, err)
+
+	model := newTestBackedModel()
+	model.fields = map[string]func(serialization.ParseNode) error{
+		"displayName": func(serialization.ParseNode) error { return nil },
+	}
+	model.GetBackingStore().SetInitializationCompleted(true)
+	require.NoError(t, model.GetBackingStore().Set("displayName", (*string)(nil)))
+	require.NoError(t, model.GetBackingStore().Set("additionalKey", (*string)(nil)))
+
+	startAction := writerRes.GetOnStartObjectSerialization()
+	require.NotNil(t, startAction)
+	require.NoError(t, startAction(model, writerRes))
+	assert.ElementsMatch(t, []string{"displayName", "additionalKey"}, writer.nullKeys)
+
+	// Nil GetFieldDeserializers() falls back to raw backing-store key
+	writer2 := &mockWriterWithCallbacksForStore{}
+	factory2 := NewBackingStoreSerializationWriterProxyFactory(&mockWriterFactoryForStore{writer: writer2})
+	writerRes2, err := factory2.GetSerializationWriter("application/json")
+	require.NoError(t, err)
+
+	modelNoFields := newTestBackedModel()
+	modelNoFields.GetBackingStore().SetInitializationCompleted(true)
+	require.NoError(t, modelNoFields.GetBackingStore().Set("orgName", (*string)(nil)))
+	require.NoError(t, writerRes2.GetOnStartObjectSerialization()(modelNoFields, writerRes2))
+	assert.Equal(t, []string{"orgName"}, writer2.nullKeys)
+}
+
 func TestBackingStoreFactories_NilGuards(t *testing.T) {
 	var nilParseFactory *BackingStoreParseNodeFactory
 	ct, err := nilParseFactory.GetValidContentType()

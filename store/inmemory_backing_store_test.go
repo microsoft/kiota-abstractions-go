@@ -245,6 +245,112 @@ func TestReplaceStruct(t *testing.T) {
 	assert.True(t, reflect.DeepEqual(curr, memoryStore.Enumerate()["key"]))
 }
 
+// loadedStore holds value the way a deserializer leaves it, and only reports changes
+func loadedStore(t *testing.T, value interface{}) BackingStore {
+	memoryStore := NewInMemoryBackingStore()
+	memoryStore.SetInitializationCompleted(false)
+	assert.NoError(t, memoryStore.Set("value", value))
+	memoryStore.SetInitializationCompleted(true)
+	memoryStore.SetReturnOnlyChangedValues(true)
+	return memoryStore
+}
+
+func loadedEntity(t *testing.T, key string, value interface{}) *testEntity {
+	entity := NewTestEntity()
+	entity.GetBackingStore().SetInitializationCompleted(false)
+	assert.NoError(t, entity.GetBackingStore().Set(key, value))
+	entity.GetBackingStore().SetInitializationCompleted(true)
+	return entity
+}
+
+func TestSettingBackAValueModifiedInPlaceIsAChange(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		setUp func(t *testing.T) (value interface{}, modify func())
+	}{
+		{"slice element", func(t *testing.T) (interface{}, func()) {
+			slice := []string{"old"}
+			return slice, func() { slice[0] = "new" }
+		}},
+		{"slice element replaced with another model", func(t *testing.T) (interface{}, func()) {
+			models := []*testEntity{loadedEntity(t, "name", "old")}
+			return models, func() { models[0] = loadedEntity(t, "name", "new") }
+		}},
+		{"nested model", func(t *testing.T) (interface{}, func()) {
+			model := loadedEntity(t, "name", "old")
+			return model, func() { assert.NoError(t, model.GetBackingStore().Set("name", "new")) }
+		}},
+		{"slice in a nested model", func(t *testing.T) (interface{}, func()) {
+			phones := []string{"old"}
+			model := loadedEntity(t, "phoneNumbers", phones)
+			return model, func() {
+				phones[0] = "new"
+				assert.NoError(t, model.GetBackingStore().Set("phoneNumbers", phones))
+			}
+		}},
+		{"model two levels deep", func(t *testing.T) (interface{}, func()) {
+			inner := loadedEntity(t, "name", "old")
+			outer := loadedEntity(t, "inner", inner)
+			return outer, func() {
+				assert.NoError(t, inner.GetBackingStore().Set("name", "new"))
+				assert.NoError(t, outer.GetBackingStore().Set("inner", inner))
+			}
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			value, modify := test.setUp(t)
+			memoryStore := loadedStore(t, value)
+			assert.Empty(t, memoryStore.Enumerate())
+
+			modify()
+			assert.NoError(t, memoryStore.Set("value", value))
+
+			assert.Contains(t, memoryStore.Enumerate(), "value")
+		})
+	}
+}
+
+func TestSettingBackAnUnmodifiedValueIsNotAChange(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		value interface{}
+	}{
+		{"slice", []string{"a"}},
+		{"empty slice", []string{}},
+		{"nil slice", []string(nil)},
+		{"slice of models", []*testEntity{loadedEntity(t, "name", "a")}},
+		{"slice of models starting with nil", []*testEntity{nil, loadedEntity(t, "name", "a")}},
+		{"empty slice of models", []*testEntity{}},
+		{"model", loadedEntity(t, "name", "a")},
+		{"nil model", (*testEntity)(nil)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			memoryStore := loadedStore(t, test.value)
+
+			assert.NoError(t, memoryStore.Set("value", test.value))
+
+			assert.Empty(t, memoryStore.Enumerate())
+		})
+	}
+}
+
+func TestSubscriberCanSetAModifiedValueBack(t *testing.T) {
+	slice := []string{"old"}
+	memoryStore := loadedStore(t, slice)
+	calls := 0
+	memoryStore.Subscribe(func(key string, _ interface{}, value interface{}) {
+		calls++
+		if calls < 10 {
+			assert.NoError(t, memoryStore.Set(key, value))
+		}
+	})
+
+	slice[0] = "new"
+	assert.NoError(t, memoryStore.Set("value", slice))
+
+	assert.Equal(t, 1, calls)
+}
+
 func TestItConsidersSettingNullAsAChange(t *testing.T) {
 	testEntityInstance := NewTestEntity()
 	testEntityInstance.GetBackingStore().SetInitializationCompleted(true)

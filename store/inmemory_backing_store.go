@@ -20,6 +20,8 @@ type InMemoryBackingStore struct {
 	store                   map[string]interface{}
 	subscribers             map[string]BackingStoreSubscriber
 	changedValues           map[string]bool
+	storedContents          map[string]interface{}
+	changeCount             int
 }
 
 // NewInMemoryBackingStore returns a new instance of an in memory backing store
@@ -31,6 +33,7 @@ func NewInMemoryBackingStore() BackingStore {
 		store:                   make(map[string]interface{}),
 		subscribers:             make(map[string]BackingStoreSubscriber),
 		changedValues:           make(map[string]bool),
+		storedContents:          make(map[string]interface{}),
 	}
 }
 
@@ -64,12 +67,16 @@ func (i *InMemoryBackingStore) Set(key string, value interface{}) error {
 	current := i.store[key]
 
 	// check if objects values have changed
-	if current == nil || hasChanged(current, value) {
+	// a slice or model can also be modified after it was stored, and then be set again
+	if current == nil || hasChanged(current, value) ||
+		(i.GetInitializationCompleted() && !reflect.DeepEqual(i.storedContents[key], contents(value))) {
 		// track changed key
 		i.changedValues[key] = i.GetInitializationCompleted()
+		i.changeCount++
 
 		// update changed values
 		i.store[key] = value
+		i.storedContents[key] = contents(value)
 
 		// notify subs
 		for _, subscriber := range i.subscribers {
@@ -87,6 +94,27 @@ func hasChanged(current interface{}, value interface{}) bool {
 	} else {
 		return current != value
 	}
+}
+
+// contents records what can change in a value while the value itself stays the same: the
+// elements of a slice, or the number of changes made to the backing store of a model.
+func contents(value interface{}) interface{} {
+	v := reflect.ValueOf(value)
+	switch v.Kind() {
+	case reflect.Slice:
+		if !v.IsNil() {
+			elements := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+			reflect.Copy(elements, v)
+			return elements.Interface()
+		}
+	case reflect.Pointer:
+		if model, ok := value.(BackedModel); ok && !v.IsNil() {
+			if modelStore, ok := model.GetBackingStore().(*InMemoryBackingStore); ok && modelStore != nil {
+				return modelStore.changeCount
+			}
+		}
+	}
+	return nil
 }
 
 func (i *InMemoryBackingStore) Enumerate() map[string]interface{} {
@@ -164,6 +192,7 @@ func (i *InMemoryBackingStore) Clear() {
 	for k := range i.store {
 		delete(i.store, k)
 		delete(i.changedValues, k) // changed values must be an element in the store
+		delete(i.storedContents, k)
 	}
 }
 

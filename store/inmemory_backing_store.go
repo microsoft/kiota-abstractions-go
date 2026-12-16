@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"math"
 	"reflect"
 	"strings"
 
@@ -69,7 +70,7 @@ func (i *InMemoryBackingStore) Set(key string, value interface{}) error {
 	// check if objects values have changed
 	// a slice or model can also be modified after it was stored, and then be set again
 	if current == nil || hasChanged(current, value) ||
-		(i.GetInitializationCompleted() && !reflect.DeepEqual(i.storedContents[key], contents(value))) {
+		!sameContents(i.storedContents[key], contents(value)) {
 		// track changed key
 		i.changedValues[key] = i.GetInitializationCompleted()
 		i.changeCount++
@@ -115,6 +116,30 @@ func contents(value interface{}) interface{} {
 		}
 	}
 	return nil
+}
+
+// sameContents compares two results of contents. Unlike reflect.DeepEqual it treats a NaN element as equal to NaN,
+// otherwise an unmodified slice of floats would count as changed every time it's set back.
+func sameContents(recorded interface{}, current interface{}) bool {
+	if reflect.DeepEqual(recorded, current) {
+		return true
+	}
+	r, c := reflect.ValueOf(recorded), reflect.ValueOf(current)
+	if r.Kind() != reflect.Slice || c.Kind() != reflect.Slice || r.Type() != c.Type() || r.Len() != c.Len() {
+		return false
+	}
+	for index := 0; index < r.Len(); index++ {
+		a, b := r.Index(index).Interface(), c.Index(index).Interface()
+		if !reflect.DeepEqual(a, b) && !(isNaN(a) && isNaN(b) && reflect.TypeOf(a) == reflect.TypeOf(b)) {
+			return false
+		}
+	}
+	return true
+}
+
+func isNaN(value interface{}) bool {
+	v := reflect.ValueOf(value)
+	return (v.Kind() == reflect.Float32 || v.Kind() == reflect.Float64) && math.IsNaN(v.Float())
 }
 
 func (i *InMemoryBackingStore) Enumerate() map[string]interface{} {
@@ -188,6 +213,9 @@ func (i *InMemoryBackingStore) Unsubscribe(subscriptionId string) error {
 func (i *InMemoryBackingStore) Clear() {
 	if i == nil || i.store == nil {
 		return
+	}
+	if len(i.store) > 0 {
+		i.changeCount++
 	}
 	for k := range i.store {
 		delete(i.store, k)

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"math"
 	"reflect"
 	"testing"
 
@@ -349,6 +350,50 @@ func TestSubscriberCanSetAModifiedValueBack(t *testing.T) {
 	assert.NoError(t, memoryStore.Set("value", slice))
 
 	assert.Equal(t, 1, calls)
+}
+
+func TestSettingBackASliceWithNaNIsNotAChange(t *testing.T) {
+	nan := math.NaN()
+	for _, value := range []interface{}{[]float64{nan}, []float32{float32(nan)}, []interface{}{"a", nan}} {
+		memoryStore := loadedStore(t, value)
+		calls := 0
+		memoryStore.Subscribe(func(key string, _ interface{}, value interface{}) {
+			calls++
+			if calls < 10 {
+				assert.NoError(t, memoryStore.Set(key, value))
+			}
+		})
+
+		assert.NoError(t, memoryStore.Set("value", value))
+
+		assert.Equal(t, 0, calls, "%T", value)
+		assert.Empty(t, memoryStore.Enumerate(), "%T", value)
+	}
+}
+
+func TestValueSetBackDuringInitializationIsNotAChangeAfterwards(t *testing.T) {
+	slice := []string{"old"}
+	memoryStore := NewInMemoryBackingStore()
+	memoryStore.SetInitializationCompleted(false)
+	assert.NoError(t, memoryStore.Set("value", slice))
+	slice[0] = "new"
+	assert.NoError(t, memoryStore.Set("value", slice))
+	memoryStore.SetInitializationCompleted(true)
+	memoryStore.SetReturnOnlyChangedValues(true)
+
+	assert.NoError(t, memoryStore.Set("value", slice))
+
+	assert.Empty(t, memoryStore.Enumerate())
+}
+
+func TestSettingBackAClearedModelIsAChange(t *testing.T) {
+	model := loadedEntity(t, "name", "old")
+	memoryStore := loadedStore(t, model)
+
+	model.GetBackingStore().Clear()
+	assert.NoError(t, memoryStore.Set("value", model))
+
+	assert.Contains(t, memoryStore.Enumerate(), "value")
 }
 
 func TestItConsidersSettingNullAsAChange(t *testing.T) {

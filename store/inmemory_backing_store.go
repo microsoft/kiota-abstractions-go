@@ -118,28 +118,64 @@ func contents(value interface{}) interface{} {
 	return nil
 }
 
-// sameContents compares two results of contents. Unlike reflect.DeepEqual it treats a NaN element as equal to NaN,
-// otherwise an unmodified slice of floats would count as changed every time it's set back.
+// sameContents compares two results of contents. Unlike reflect.DeepEqual it treats a NaN as equal to NaN, anywhere in
+// the elements of a slice, otherwise an unmodified slice with NaN would count as changed every time it's set back.
 func sameContents(recorded interface{}, current interface{}) bool {
 	if reflect.DeepEqual(recorded, current) {
 		return true
 	}
-	r, c := reflect.ValueOf(recorded), reflect.ValueOf(current)
-	if r.Kind() != reflect.Slice || c.Kind() != reflect.Slice || r.Type() != c.Type() || r.Len() != c.Len() {
-		return false
-	}
-	for index := 0; index < r.Len(); index++ {
-		a, b := r.Index(index).Interface(), c.Index(index).Interface()
-		if !reflect.DeepEqual(a, b) && !(isNaN(a) && isNaN(b) && reflect.TypeOf(a) == reflect.TypeOf(b)) {
-			return false
-		}
-	}
-	return true
+	return equalNaN(reflect.ValueOf(recorded), reflect.ValueOf(current))
 }
 
-func isNaN(value interface{}) bool {
-	v := reflect.ValueOf(value)
-	return (v.Kind() == reflect.Float32 || v.Kind() == reflect.Float64) && math.IsNaN(v.Float())
+// equalNaN is reflect.DeepEqual for the kinds that can hold a NaN by value: floats, complex numbers, arrays,
+// slices, structs and interfaces. A pointer, map or other kind that isn't DeepEqual is reported as different.
+func equalNaN(a, b reflect.Value) bool {
+	if !a.IsValid() || !b.IsValid() {
+		return a.IsValid() == b.IsValid()
+	}
+	if a.Type() != b.Type() {
+		return false
+	}
+	// fields that aren't exported can't be passed to DeepEqual, so they're compared by kind below
+	if a.CanInterface() && b.CanInterface() && reflect.DeepEqual(a.Interface(), b.Interface()) {
+		return true
+	}
+	switch a.Kind() {
+	case reflect.Float32, reflect.Float64:
+		return a.Float() == b.Float() || (math.IsNaN(a.Float()) && math.IsNaN(b.Float()))
+	case reflect.Complex64, reflect.Complex128:
+		x, y := a.Complex(), b.Complex()
+		return (real(x) == real(y) || (math.IsNaN(real(x)) && math.IsNaN(real(y)))) &&
+			(imag(x) == imag(y) || (math.IsNaN(imag(x)) && math.IsNaN(imag(y))))
+	case reflect.Slice, reflect.Array:
+		if a.Kind() == reflect.Slice && (a.IsNil() != b.IsNil() || a.Len() != b.Len()) {
+			return false
+		}
+		for index := 0; index < a.Len(); index++ {
+			if !equalNaN(a.Index(index), b.Index(index)) {
+				return false
+			}
+		}
+		return true
+	case reflect.Struct:
+		for index := 0; index < a.NumField(); index++ {
+			if !equalNaN(a.Field(index), b.Field(index)) {
+				return false
+			}
+		}
+		return true
+	case reflect.Interface:
+		return a.IsNil() == b.IsNil() && (a.IsNil() || equalNaN(a.Elem(), b.Elem()))
+	case reflect.Bool:
+		return a.Bool() == b.Bool()
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return a.Int() == b.Int()
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return a.Uint() == b.Uint()
+	case reflect.String:
+		return a.String() == b.String()
+	}
+	return false
 }
 
 func (i *InMemoryBackingStore) Enumerate() map[string]interface{} {

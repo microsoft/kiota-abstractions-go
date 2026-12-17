@@ -354,7 +354,14 @@ func TestSubscriberCanSetAModifiedValueBack(t *testing.T) {
 
 func TestSettingBackASliceWithNaNIsNotAChange(t *testing.T) {
 	nan := math.NaN()
-	for _, value := range []interface{}{[]float64{nan}, []float32{float32(nan)}, []interface{}{"a", nan}} {
+	type withNaN struct {
+		F float64
+		n int
+	}
+	for _, value := range []interface{}{
+		[]float64{nan}, []float32{float32(nan)}, []interface{}{"a", nan}, []complex128{complex(nan, 1)},
+		[]withNaN{{nan, 1}}, [][2]float64{{1, nan}}, []interface{}{withNaN{nan, 1}, [1]float32{float32(nan)}},
+	} {
 		memoryStore := loadedStore(t, value)
 		calls := 0
 		memoryStore.Subscribe(func(key string, _ interface{}, value interface{}) {
@@ -368,6 +375,43 @@ func TestSettingBackASliceWithNaNIsNotAChange(t *testing.T) {
 
 		assert.Equal(t, 0, calls, "%T", value)
 		assert.Empty(t, memoryStore.Enumerate(), "%T", value)
+	}
+}
+
+func TestSettingBackASliceWithNaNStillDetectsOtherChanges(t *testing.T) {
+	type withNaN struct {
+		F float64
+		n int
+	}
+	nan := math.NaN()
+	cases := map[string]func() (interface{}, func()){
+		"unexported field": func() (interface{}, func()) {
+			value := []withNaN{{nan, 1}}
+			return value, func() { value[0].n = 2 }
+		},
+		"NaN replaced by a number": func() (interface{}, func()) {
+			value := []withNaN{{nan, 1}}
+			return value, func() { value[0].F = 1 }
+		},
+		"array element": func() (interface{}, func()) {
+			value := [][2]float64{{1, nan}}
+			return value, func() { value[0][0] = 2 }
+		},
+		"struct in an interface": func() (interface{}, func()) {
+			value := []interface{}{withNaN{nan, 1}}
+			return value, func() { value[0] = withNaN{nan, 2} }
+		},
+	}
+	for name, create := range cases {
+		t.Run(name, func(t *testing.T) {
+			value, modify := create()
+			memoryStore := loadedStore(t, value)
+			modify()
+
+			assert.NoError(t, memoryStore.Set("value", value))
+
+			assert.Contains(t, memoryStore.Enumerate(), "value")
+		})
 	}
 }
 

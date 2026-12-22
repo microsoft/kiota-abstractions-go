@@ -2,6 +2,7 @@ package abstractions
 
 import (
 	"errors"
+	"sort"
 	"strings"
 
 	"github.com/google/uuid"
@@ -103,7 +104,7 @@ func (m *multipartBody) Serialize(writer serialization.SerializationWriter) erro
 	if m == nil {
 		return errors.New("multipartBody is nil")
 	}
-	if writer == nil {
+	if isNil(writer) {
 		return errors.New("writer cannot be nil")
 	}
 	if isNil(m.requestAdapter) {
@@ -117,8 +118,15 @@ func (m *multipartBody) Serialize(writer serialization.SerializationWriter) erro
 		return errors.New("no parts to serialize")
 	}
 
+	partNames := make([]string, 0, len(m.parts))
+	for partName := range m.parts {
+		partNames = append(partNames, partName)
+	}
+	sort.Strings(partNames)
+
 	first := true
-	for partName, part := range m.parts {
+	for _, partName := range partNames {
+		part := m.parts[partName]
 		if first {
 			first = false
 		} else {
@@ -140,20 +148,12 @@ func (m *multipartBody) Serialize(writer serialization.SerializationWriter) erro
 			return err
 		}
 		if parsable, ok := part.Content.(serialization.Parsable); ok {
-			partWriter, error := serializationWriterFactory.GetSerializationWriter(part.ContentType)
-			if error != nil {
-				return error
+			partContent, err := serializeParsablePart(serializationWriterFactory, part.ContentType, parsable)
+			if err != nil {
+				return err
 			}
-			defer partWriter.Close()
-			if error = partWriter.WriteObjectValue("", parsable); error != nil {
-				return error
-			}
-			partContent, error := partWriter.GetSerializedContent()
-			if error != nil {
-				return error
-			}
-			if error = writer.WriteByteArrayValue("", partContent); error != nil {
-				return error
+			if err = writer.WriteByteArrayValue("", partContent); err != nil {
+				return err
 			}
 		} else if str, ok := part.Content.(string); ok {
 			if error := writer.WriteByteArrayValue("", []byte(str)); error != nil {
@@ -175,6 +175,18 @@ func (m *multipartBody) Serialize(writer serialization.SerializationWriter) erro
 	}
 
 	return nil
+}
+
+func serializeParsablePart(factory serialization.SerializationWriterFactory, contentType string, parsable serialization.Parsable) ([]byte, error) {
+	partWriter, err := factory.GetSerializationWriter(contentType)
+	if err != nil {
+		return nil, err
+	}
+	defer partWriter.Close()
+	if err = partWriter.WriteObjectValue("", parsable); err != nil {
+		return nil, err
+	}
+	return partWriter.GetSerializedContent()
 }
 
 // GetFieldDeserializers returns the deserialization information for this object.

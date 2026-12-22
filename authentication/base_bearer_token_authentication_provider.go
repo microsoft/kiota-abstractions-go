@@ -3,9 +3,23 @@ package authentication
 import (
 	"context"
 	"errors"
+	"reflect"
 
 	abs "github.com/microsoft/kiota-abstractions-go"
 )
+
+func isNilInterface(val any) bool {
+	if val == nil {
+		return true
+	}
+	v := reflect.ValueOf(val)
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return v.IsNil()
+	default:
+		return false
+	}
+}
 
 const authorizationHeader = "Authorization"
 const claimsKey = "claims"
@@ -32,8 +46,11 @@ func (provider *BaseBearerTokenAuthenticationProvider) AuthenticateRequest(ctx c
 	if request.Headers == nil {
 		request.Headers = abs.NewRequestHeaders()
 	}
-	if provider.accessTokenProvider == nil {
+	if isNilInterface(provider.accessTokenProvider) {
 		return errors.New("this class needs to be initialized with an access token provider")
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	if len(additionalAuthenticationContext) > 0 &&
 		additionalAuthenticationContext[claimsKey] != nil &&
@@ -59,7 +76,7 @@ func (provider *BaseBearerTokenAuthenticationProvider) AuthenticateRequest(ctx c
 
 // GetAuthorizationTokenProvider returns the access token provider the BaseBearerTokenAuthenticationProvider class uses to authenticate the request.
 func (provider *BaseBearerTokenAuthenticationProvider) GetAuthorizationTokenProvider() AccessTokenProvider {
-	if provider == nil {
+	if provider == nil || isNilInterface(provider.accessTokenProvider) {
 		return nil
 	}
 	return provider.accessTokenProvider

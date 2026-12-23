@@ -9,7 +9,7 @@ import (
 
 // ParseNodeFactoryRegistry holds a list of all the registered factories for the various types of nodes.
 type ParseNodeFactoryRegistry struct {
-	lock *sync.Mutex
+	lock *sync.RWMutex
 
 	// ContentTypeAssociatedFactories maps content types onto the relevant factory.
 	//
@@ -19,7 +19,7 @@ type ParseNodeFactoryRegistry struct {
 
 func NewParseNodeFactoryRegistry() *ParseNodeFactoryRegistry {
 	return &ParseNodeFactoryRegistry{
-		lock:                           &sync.Mutex{},
+		lock:                           &sync.RWMutex{},
 		ContentTypeAssociatedFactories: make(map[string]ParseNodeFactory),
 	}
 }
@@ -47,28 +47,38 @@ func (m *ParseNodeFactoryRegistry) GetRootParseNode(contentType string, content 
 		return nil, errors.New("content is required")
 	}
 	vendorSpecificContentType := strings.TrimSpace(strings.Split(trimmed, ";")[0])
-	factory, ok := m.ContentTypeAssociatedFactories[vendorSpecificContentType]
+	factory, ok := m.lookupFactory(vendorSpecificContentType)
 	if ok {
 		return factory.GetRootParseNode(vendorSpecificContentType, content)
 	}
 	lowerVendorSpecific := strings.ToLower(vendorSpecificContentType)
 	if lowerVendorSpecific != vendorSpecificContentType {
-		if factory, ok = m.ContentTypeAssociatedFactories[lowerVendorSpecific]; ok {
+		if factory, ok = m.lookupFactory(lowerVendorSpecific); ok {
 			return factory.GetRootParseNode(lowerVendorSpecific, content)
 		}
 	}
 	cleanedContentType := contentTypeVendorCleanupPattern.ReplaceAllString(vendorSpecificContentType, "")
-	factory, ok = m.ContentTypeAssociatedFactories[cleanedContentType]
+	factory, ok = m.lookupFactory(cleanedContentType)
 	if ok {
 		return factory.GetRootParseNode(cleanedContentType, content)
 	}
 	lowerCleaned := strings.ToLower(cleanedContentType)
 	if lowerCleaned != cleanedContentType {
-		if factory, ok = m.ContentTypeAssociatedFactories[lowerCleaned]; ok {
+		if factory, ok = m.lookupFactory(lowerCleaned); ok {
 			return factory.GetRootParseNode(lowerCleaned, content)
 		}
 	}
 	return nil, errors.New("content type " + cleanedContentType + " does not have a factory registered to be parsed")
+}
+
+// Release the lock before calling the factory, which may itself use the registry.
+func (m *ParseNodeFactoryRegistry) lookupFactory(contentType string) (ParseNodeFactory, bool) {
+	if m.lock != nil {
+		m.lock.RLock()
+		defer m.lock.RUnlock()
+	}
+	factory, ok := m.ContentTypeAssociatedFactories[contentType]
+	return factory, ok
 }
 
 func (m *ParseNodeFactoryRegistry) Lock() {

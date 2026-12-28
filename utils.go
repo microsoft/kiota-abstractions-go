@@ -95,7 +95,7 @@ func SetCollectionOfReferencedEnumValue[T interface{}](source func(parser serial
 		return err
 	}
 	if val != nil {
-		res := CollectionApply(val, func(v interface{}) *T { return (v).(*T) })
+		res := CollectionCast[*T](val)
 		setter(res)
 	}
 	return nil
@@ -314,16 +314,29 @@ func SetByteArrayValue(setter func(t []byte)) serialization.NodeParser {
 }
 
 // CollectionCast casts a collection of values from any type T to given type R
+//
+// Nil items are cast to the zero value of R
 func CollectionCast[R interface{}, T any](items []T) []R {
-	cast := CollectionApply(items, func(v T) R { return any(v).(R) })
+	cast := CollectionApply(items, func(v T) (r R) {
+		if isNil(v) {
+			return r
+		}
+		return any(v).(R)
+	})
 	return cast
 }
 
 // CollectionValueCast casts a collection of values from any type T to given type R
 //
-// Value cast can be used to cast memory addresses to the value of the pointer
+// Value cast can be used to cast memory addresses to the value of the pointer.
+// Nil items are cast to the zero value of R
 func CollectionValueCast[R interface{}, T any](items []T) []R {
-	cast := CollectionApply(items, func(v T) R { return *(any(v).(*R)) })
+	cast := CollectionApply(items, func(v T) (r R) {
+		if isNil(v) {
+			return r
+		}
+		return *(any(v).(*R))
+	})
 	return cast
 }
 

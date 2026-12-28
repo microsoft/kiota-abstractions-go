@@ -108,6 +108,23 @@ func TestCollectionCastAsParsable(t *testing.T) {
 	assert.Equal(t, len(response), 3)
 }
 
+func TestCollectionCastsKeepNilItemsAsZeroValues(t *testing.T) {
+	record := internal.NewCallRecord()
+	assert.Equal(t, []serialization.Parsable{record, nil}, CollectionCast[serialization.Parsable]([]interface{}{record, nil}))
+	assert.Equal(t, []string{"a", "", "", "b"}, CollectionValueCast[string]([]interface{}{p("a"), nil, (*string)(nil), p("b")}))
+}
+
+func TestSetCollectionOfReferencedEnumValueWithNilItem(t *testing.T) {
+	person := internal.NewPerson()
+	enumSource := func(parser serialization.EnumFactory) ([]interface{}, error) {
+		return []interface{}{p(internal.ACTIVE), nil}, nil
+	}
+
+	err := SetCollectionOfReferencedEnumValue(enumSource, internal.ParsePersonStatus, person.SetPreviousStatus)
+	assert.Nil(t, err)
+	assert.Equal(t, []*internal.PersonStatus{p(internal.ACTIVE), nil}, person.GetPreviousStatus())
+}
+
 func getEnumValue(parser serialization.EnumFactory) (interface{}, error) {
 	status := internal.ACTIVE
 	return &status, nil

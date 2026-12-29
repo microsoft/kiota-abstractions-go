@@ -114,6 +114,12 @@ func TestCollectionCastsKeepNilItemsAsZeroValues(t *testing.T) {
 	assert.Equal(t, []string{"a", "", "", "b"}, CollectionValueCast[string]([]interface{}{p("a"), nil, (*string)(nil), p("b")}))
 }
 
+func TestCollectionCastsPanicOnNilItemsOfTheWrongType(t *testing.T) {
+	items := []interface{}{(*int)(nil)}
+	assert.Panics(t, func() { CollectionCast[string](items) })
+	assert.Panics(t, func() { CollectionValueCast[string](items) })
+}
+
 func TestSetCollectionOfReferencedEnumValueWithNilItem(t *testing.T) {
 	person := internal.NewPerson()
 	enumSource := func(parser serialization.EnumFactory) ([]interface{}, error) {

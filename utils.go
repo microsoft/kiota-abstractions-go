@@ -318,7 +318,7 @@ func SetByteArrayValue(setter func(t []byte)) serialization.NodeParser {
 // Nil items are cast to the zero value of R
 func CollectionCast[R interface{}, T any](items []T) []R {
 	cast := CollectionApply(items, func(v T) (r R) {
-		if isNil(v) {
+		if any(v) == nil {
 			return r
 		}
 		return any(v).(R)
@@ -332,10 +332,13 @@ func CollectionCast[R interface{}, T any](items []T) []R {
 // Nil items are cast to the zero value of R
 func CollectionValueCast[R interface{}, T any](items []T) []R {
 	cast := CollectionApply(items, func(v T) (r R) {
-		if isNil(v) {
+		if any(v) == nil {
 			return r
 		}
-		return *(any(v).(*R))
+		if ptr := any(v).(*R); ptr != nil {
+			return *ptr
+		}
+		return r
 	})
 	return cast
 }

@@ -1419,3 +1419,22 @@ func TestItAddsDirectScalarsViaPointerStructAndNamedNumericTypes(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "https://example.com?filter=enabled&limit=25", uri.String())
 }
+
+func TestScalarReplacesCollectionQueryParameter(t *testing.T) {
+	request := NewRequestInformation()
+	request.UrlTemplate = "https://example.com/items{?fields,limit}"
+	request.AddQueryParameters(struct {
+		Fields []string `uriparametername:"fields"`
+		Limit  int32    `uriparametername:"limit"`
+	}{[]string{"name", "size"}, 10})
+	request.AddQueryParameters(struct {
+		Fields string `uriparametername:"fields"`
+	}{"id"})
+
+	uri, err := request.GetUri()
+	if assert.NoError(t, err) {
+		assert.Equal(t, "id", uri.Query().Get("fields"))
+		assert.Equal(t, "10", uri.Query().Get("limit"))
+	}
+	assert.NotContains(t, request.QueryParametersAny, "fields")
+}

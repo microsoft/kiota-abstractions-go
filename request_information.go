@@ -760,6 +760,7 @@ func (request *RequestInformation) AddQueryParameters(source any) {
 			// rendered into the deprecated QueryParameters map only; QueryParametersAny is
 			// documented to stay empty for string, bool, and int32
 			request.QueryParameters[fieldName] = formatted
+			delete(request.QueryParametersAny, fieldName)
 			continue
 		}
 		strArr, ok := value.([]string)

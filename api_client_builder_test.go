@@ -3,8 +3,8 @@ package abstractions
 import (
 	"fmt"
 	"reflect"
+	"sync"
 	"testing"
-	"time"
 
 	"github.com/microsoft/kiota-abstractions-go/store"
 
@@ -17,11 +17,13 @@ func TestItCreatesClientConcurrently(t *testing.T) {
 	metaFactory := func() serialization.SerializationWriterFactory {
 		return &internal.MockSerializerFactory{}
 	}
+	var wg sync.WaitGroup
 	for i := 0; i < 1000; i++ {
-		go RegisterDefaultSerializer(metaFactory)
+		wg.Go(func() {
+			RegisterDefaultSerializer(metaFactory)
+		})
 	}
-	waitTime, _ := time.ParseDuration("100ms") // otherwise the routines might not be completed
-	time.Sleep(waitTime)
+	wg.Wait()
 	assert.Equal(t, 1, len(serialization.DefaultSerializationWriterFactoryInstance.ContentTypeAssociatedFactories))
 	serialization.DefaultSerializationWriterFactoryInstance.ContentTypeAssociatedFactories = make(map[string]serialization.SerializationWriterFactory)
 }

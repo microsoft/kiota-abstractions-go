@@ -2,6 +2,7 @@ package serialization
 
 import (
 	"errors"
+	"sync"
 	"testing"
 
 	assert "github.com/stretchr/testify/assert"
@@ -117,4 +118,32 @@ func TestFactoryRegistryContentTypeTolerance(t *testing.T) {
 
 	_, errWEmpty := writerRegistry.GetSerializationWriter("   ")
 	assert.Error(t, errWEmpty)
+}
+
+func TestFactoryLookupDuringRegistration(t *testing.T) {
+	const mediaType = "application/json"
+	nodes := NewParseNodeFactoryRegistry()
+	writers := NewSerializationWriterFactoryRegistry()
+	node := &validatingParseNodeFactory{expectedContentType: mediaType}
+	writer := &validatingWriterFactory{expectedContentType: mediaType}
+	nodes.ContentTypeAssociatedFactories[mediaType] = node
+	writers.ContentTypeAssociatedFactories[mediaType] = writer
+
+	// Register another media type while requests use the existing factories.
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		nodes.Lock()
+		nodes.ContentTypeAssociatedFactories["text/plain"] = node
+		nodes.Unlock()
+		writers.Lock()
+		writers.ContentTypeAssociatedFactories["text/plain"] = writer
+		writers.Unlock()
+	})
+	_, nodeErr := nodes.GetRootParseNode("application/vnd.example+json", []byte("{}"))
+	_, writerErr := writers.GetSerializationWriter(mediaType)
+	wg.Wait()
+	assert.NoError(t, nodeErr)
+	assert.NoError(t, writerErr)
+	assert.Equal(t, mediaType, node.calledWith)
+	assert.Equal(t, mediaType, writer.calledWith)
 }

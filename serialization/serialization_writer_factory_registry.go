@@ -8,7 +8,7 @@ import (
 
 // SerializationWriterFactoryRegistry is a factory holds a list of all the registered factories for the various types of nodes.
 type SerializationWriterFactoryRegistry struct {
-	lock *sync.Mutex
+	lock *sync.RWMutex
 
 	// ContentTypeAssociatedFactories list of factories that are registered by content type.
 	//
@@ -18,7 +18,7 @@ type SerializationWriterFactoryRegistry struct {
 
 func NewSerializationWriterFactoryRegistry() *SerializationWriterFactoryRegistry {
 	return &SerializationWriterFactoryRegistry{
-		lock:                           &sync.Mutex{},
+		lock:                           &sync.RWMutex{},
 		ContentTypeAssociatedFactories: make(map[string]SerializationWriterFactory),
 	}
 }
@@ -41,28 +41,38 @@ func (m *SerializationWriterFactoryRegistry) GetSerializationWriter(contentType 
 		return nil, errors.New("the content type is empty")
 	}
 	vendorSpecificContentType := strings.TrimSpace(strings.Split(trimmed, ";")[0])
-	factory, ok := m.ContentTypeAssociatedFactories[vendorSpecificContentType]
+	factory, ok := m.lookupFactory(vendorSpecificContentType)
 	if ok {
 		return factory.GetSerializationWriter(vendorSpecificContentType)
 	}
 	lowerVendorSpecific := strings.ToLower(vendorSpecificContentType)
 	if lowerVendorSpecific != vendorSpecificContentType {
-		if factory, ok = m.ContentTypeAssociatedFactories[lowerVendorSpecific]; ok {
+		if factory, ok = m.lookupFactory(lowerVendorSpecific); ok {
 			return factory.GetSerializationWriter(lowerVendorSpecific)
 		}
 	}
 	cleanedContentType := contentTypeVendorCleanupPattern.ReplaceAllString(vendorSpecificContentType, "")
-	factory, ok = m.ContentTypeAssociatedFactories[cleanedContentType]
+	factory, ok = m.lookupFactory(cleanedContentType)
 	if ok {
 		return factory.GetSerializationWriter(cleanedContentType)
 	}
 	lowerCleaned := strings.ToLower(cleanedContentType)
 	if lowerCleaned != cleanedContentType {
-		if factory, ok = m.ContentTypeAssociatedFactories[lowerCleaned]; ok {
+		if factory, ok = m.lookupFactory(lowerCleaned); ok {
 			return factory.GetSerializationWriter(lowerCleaned)
 		}
 	}
 	return nil, errors.New("Content type " + cleanedContentType + " does not have a factory registered to be parsed")
+}
+
+// Release the lock before calling the factory, which may itself use the registry.
+func (m *SerializationWriterFactoryRegistry) lookupFactory(contentType string) (SerializationWriterFactory, bool) {
+	if m.lock != nil {
+		m.lock.RLock()
+		defer m.lock.RUnlock()
+	}
+	factory, ok := m.ContentTypeAssociatedFactories[contentType]
+	return factory, ok
 }
 
 func (m *SerializationWriterFactoryRegistry) Lock() {

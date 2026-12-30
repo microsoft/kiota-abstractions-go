@@ -143,3 +143,12 @@ func TestAllowedHostsValidatorBlankOnlyListRemainsRestrictive(t *testing.T) {
 	assert.Nil(t, err)
 	assert.True(t, trimmedValidator.IsUrlHostValid(uri))
 }
+
+func TestAllowedHostsValidatorBareDotDoesNotMatchTrailingDotHost(t *testing.T) {
+	validator, err := NewAllowedHostsValidatorErrorCheck([]string{"."})
+	assert.Nil(t, err)
+
+	uri, err := u.Parse("https://example.com.")
+	assert.Nil(t, err)
+	assert.False(t, validator.IsUrlHostValid(uri))
+}

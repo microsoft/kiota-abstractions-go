@@ -106,7 +106,7 @@ func (v *AllowedHostsValidator) IsUrlHostValid(uri *u.URL) bool {
 		return true
 	}
 	for validHost := range v.validHosts {
-		if strings.HasPrefix(validHost, ".") && strings.HasSuffix(comparableHost, validHost) {
+		if len(validHost) > 1 && strings.HasPrefix(validHost, ".") && strings.HasSuffix(comparableHost, validHost) {
 			return true
 		}
 	}
